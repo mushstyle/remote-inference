@@ -24,6 +24,10 @@ IMAGE_DOWNLOAD_TIMEOUT = (
     float(os.getenv("IMAGE_DOWNLOAD_READ_TIMEOUT_SECONDS", "15")),
 )
 
+# ZhengPeng7/BiRefNet commit, for both weights and remote code. Pinned
+# 2026-12-28; update deliberately after testing.
+BIREFNET_REVISION = "ee8863f3d5a45cee9a24359528309b5b8b8ced06"
+
 
 class BackgroundRemover:
     def __init__(self):
@@ -52,6 +56,7 @@ class BackgroundRemover:
             load_start = time.time()
             self.model = AutoModelForImageSegmentation.from_pretrained(
                 'ZhengPeng7/BiRefNet', 
+                revision=BIREFNET_REVISION,
                 trust_remote_code=True
             )
             torch.set_float32_matmul_precision(['high', 'highest'][0])
