@@ -1,12 +1,50 @@
 """Machine learning models and inference functionality."""
+from contextlib import contextmanager
 from typing import List, Union
+import open_clip.pretrained
 import torch
-from transformers import AutoModel, AutoProcessor
+from transformers import AutoModel
+from transformers.dynamic_module_utils import get_class_from_dynamic_module
 import requests
 from PIL import Image
 from io import BytesIO
 import os # Import os to check environment variables potentially controlling device
 import traceback # For improved error logging
+
+# Marqo/marqo-fashionSigLIP commit, for weights, remote code and processor.
+# Pinned 2026-12-28; update deliberately after testing.
+EMBEDDER_REPO = 'Marqo/marqo-fashionSigLIP'
+EMBEDDER_REVISION = "c56244cc94f92419e8369fa71efdaf403b124ce8"
+
+
+@contextmanager
+def pin_open_clip_downloads(pinned_repo: str, pinned_revision: str):
+    """Pin open_clip's Hub downloads of one repo to a commit.
+
+    Marqo's remote code calls open_clip.create_model("hf-hub:..."), which
+    downloads a second set of weights and has no way to pass a revision.
+    """
+    # Raises AttributeError if open_clip no longer downloads through this name.
+    original = open_clip.pretrained.hf_hub_download
+    pinned_files = []
+
+    def download(repo_id, filename, revision=None, **kwargs):
+        if repo_id == pinned_repo and revision in (None, "main"):
+            revision = pinned_revision
+        path = original(repo_id=repo_id, filename=filename, revision=revision, **kwargs)
+        print(f"open_clip hub fetch: {repo_id} {filename} revision={revision}")
+        if repo_id == pinned_repo and revision == pinned_revision:
+            pinned_files.append(filename)
+        return path
+
+    open_clip.pretrained.hf_hub_download = download
+    try:
+        yield
+    finally:
+        open_clip.pretrained.hf_hub_download = original
+    if not pinned_files:
+        raise RuntimeError(f"open_clip made no pinned download of {pinned_repo}")
+
 
 class FashionEmbedder:
     """Fashion embedding model using Marqo FashionSigLIP."""
@@ -34,10 +72,12 @@ class FashionEmbedder:
 
         # Load the model explicitly to CPU first
         try:
-            self.model = AutoModel.from_pretrained(
-                'Marqo/marqo-fashionSigLIP',
-                **model_load_kwargs
-            ).to("cpu") # Force to CPU after loading
+            with pin_open_clip_downloads(EMBEDDER_REPO, EMBEDDER_REVISION):
+                self.model = AutoModel.from_pretrained(
+                    EMBEDDER_REPO,
+                    revision=EMBEDDER_REVISION,
+                    **model_load_kwargs
+                ).to("cpu") # Force to CPU after loading
             print("Model loaded to CPU successfully.")
         except Exception as e:
             print(f"Error during initial model loading: {e}")
@@ -72,9 +112,16 @@ class FashionEmbedder:
 
         # Load processor (usually device-agnostic or handled internally)
         print("Loading Marqo/marqo-fashionSigLIP processor...")
-        self.processor = AutoProcessor.from_pretrained(
-            'Marqo/marqo-fashionSigLIP',
-            trust_remote_code=True
+        # Not AutoProcessor: in transformers 4.50.3 it drops `revision` for its
+        # first lookups and reads preprocessor_config.json from main.
+        processor_class = get_class_from_dynamic_module(
+            'marqo_fashionSigLIP.MarqoFashionSigLIPProcessor',
+            EMBEDDER_REPO,
+            revision=EMBEDDER_REVISION
+        )
+        self.processor = processor_class.from_pretrained(
+            EMBEDDER_REPO,
+            revision=EMBEDDER_REVISION
         )
 
         self.model.eval() # Set to evaluation mode
