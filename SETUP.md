@@ -47,6 +47,62 @@ The service listens on port 8000 by default.
 curl http://localhost:8000/health
 ```
 
+## Updating a running server
+
+Update one GPU box at a time and confirm it is healthy before starting the
+other, so one box keeps serving throughout.
+
+1. Attach to the server's tmux session and go to the window running
+   `remote-inference`. In a second window (or after step 3), update the code:
+
+   ```bash
+   cd /root/pkg/remote-inference
+   source .venv/bin/activate
+   git pull
+   ```
+
+2. Reinstall only if dependencies in `pyproject.toml` changed in the pull
+   (`git diff HEAD@{1} -- pyproject.toml` shows nothing when they did not).
+   The package is installed in editable mode, so code changes need no reinstall.
+
+   ```bash
+   uv pip install -e .
+   ```
+
+3. Optional settings go in `.env` in the repository root, one `NAME=value` per
+   line; `.env.example` lists every name with its default. Edit with
+   `vim .env` and change only the lines you mean to; never paste or print the
+   `API_KEY` line. The file is read once when the process starts (a variable
+   already set in the shell environment takes precedence over `.env`), so a
+   change takes effect only after the restart below. Leaving the
+   background removal switches out keeps the original output:
+
+   - `BACKGROUND_REMOVAL_REFINE_FOREGROUND` (`false`)
+   - `BACKGROUND_REMOVAL_RESIZE_MODE` (`squash`)
+   - `BACKGROUND_REMOVAL_MASK_RESAMPLE` (`default`)
+   - `BACKGROUND_REMOVAL_MASK_PRECISION` (`truncate8`)
+   - `BACKGROUND_REMOVAL_AUTOCAST` (`true`)
+
+   An invalid value stops the server at start-up with a message naming the
+   variable.
+
+4. Restart: in the `remote-inference` tmux window press `Ctrl-C`, wait for the
+   prompt, then start it again (venv active, in `/root/pkg/remote-inference`):
+
+   ```bash
+   remote-inference
+   ```
+
+5. Check it is up. The embedding model loads before the server starts
+   listening, so `/health` answers only after that; BiRefNet loads on the first
+   background removal request, which is therefore slower:
+
+   ```bash
+   curl http://127.0.0.1:8000/health
+   ```
+
+   Expect `{"status":"ok"}`. Then update the other box the same way.
+
 ## SSH Access
 
 The following public keys should be added to `~/.ssh/authorized_keys` on each GPU instance to allow SSH access from authorized machines:
