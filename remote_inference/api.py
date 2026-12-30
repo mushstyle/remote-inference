@@ -27,6 +27,8 @@ BACKGROUND_REMOVAL_CONCURRENCY = positive_int_env(
 BACKGROUND_REMOVAL_MAX_IN_FLIGHT = positive_int_env(
     "BACKGROUND_REMOVAL_MAX_IN_FLIGHT", 12
 )
+# Reject bad background removal switches at startup, not on the first request.
+background_removal.load_settings()
 _background_removal_queue = BoundedWorkQueue(
     BACKGROUND_REMOVAL_CONCURRENCY,
     BACKGROUND_REMOVAL_MAX_IN_FLIGHT
